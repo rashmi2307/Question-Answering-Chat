@@ -1,0 +1,108 @@
+"""Focused tests for PDF loading, chunking, and persistent Chroma ingestion."""
+
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+from langchain_core.embeddings import Embeddings
+
+from rag.ingestion import DEFAULT_PDF_DIRECTORY, ingest_pdfs, load_and_split_pdfs
+from rag.vector_store import get_vector_store
+
+
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+class LocalTestEmbeddings(Embeddings):
+    """Small deterministic embeddings keep tests independent of Google credentials."""
+
+    @staticmethod
+    def _embed(text: str) -> list[float]:
+        return [float((sum(text.encode("utf-8")) + index) % 101) for index in range(8)]
+
+    def embed_documents(self, texts: list[str]) -> list[list[float]]:
+        return [self._embed(text) for text in texts]
+
+    def embed_query(self, text: str) -> list[float]:
+        return self._embed(text)
+
+
+def run_persistent_ingestion_check(persist_directory: str) -> None:
+    """Run Chroma checks in a child process so Windows can release its open files."""
+    embeddings = LocalTestEmbeddings()
+    first_count = ingest_pdfs(
+        DEFAULT_PDF_DIRECTORY,
+        persist_directory,
+        embeddings=embeddings,
+        chunk_size=500,
+        chunk_overlap=50,
+    )
+    first_ids = get_vector_store(persist_directory, embeddings=embeddings).get()["ids"]
+
+    second_count = ingest_pdfs(
+        DEFAULT_PDF_DIRECTORY,
+        persist_directory,
+        embeddings=embeddings,
+        chunk_size=500,
+        chunk_overlap=50,
+    )
+    stored_ids = get_vector_store(persist_directory, embeddings=embeddings).get()["ids"]
+    print(json.dumps((first_count, first_ids, second_count, stored_ids)))
+
+
+class TestPdfIngestion(unittest.TestCase):
+    def test_loads_and_splits_existing_pdfs_with_source_metadata(self) -> None:
+        chunks = load_and_split_pdfs(DEFAULT_PDF_DIRECTORY, chunk_size=500, chunk_overlap=50)
+
+        self.assertTrue(chunks)
+        self.assertTrue(all(len(chunk.page_content) <= 500 for chunk in chunks))
+        self.assertTrue(all(chunk.metadata.get("source", "").endswith(".pdf") for chunk in chunks))
+        self.assertTrue(all("page" in chunk.metadata for chunk in chunks))
+
+    def test_rejects_directory_without_pdfs(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            with self.assertRaises(FileNotFoundError):
+                load_and_split_pdfs(temporary_directory)
+
+    def test_ingestion_persists_chunks_and_is_repeatable(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            persist_directory = Path(temporary_directory) / "chroma"
+            environment = os.environ.copy()
+            test_directory = str(Path(__file__).resolve().parent)
+            existing_python_path = environment.get("PYTHONPATH", "")
+            environment["PYTHONPATH"] = os.pathsep.join(
+                path for path in (test_directory, existing_python_path) if path
+            )
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    (
+                        "import sys; "
+                        "from test_rag import run_persistent_ingestion_check; "
+                        "run_persistent_ingestion_check(sys.argv[1])"
+                    ),
+                    str(persist_directory),
+                ],
+                check=True,
+                capture_output=True,
+                cwd=PROJECT_ROOT,
+                env=environment,
+                text=True,
+            )
+            first_count, first_ids, second_count, stored_ids = json.loads(
+                result.stdout.strip().splitlines()[-1]
+            )
+
+        self.assertGreater(first_count, 0)
+        self.assertEqual(second_count, first_count)
+        self.assertEqual(len(first_ids), first_count)
+        self.assertEqual(len(stored_ids), first_count)
+
+
+if __name__ == "__main__":
+    unittest.main()
