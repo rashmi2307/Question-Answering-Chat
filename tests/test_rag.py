@@ -10,7 +10,12 @@ from pathlib import Path
 
 from langchain_core.embeddings import Embeddings
 
-from rag.ingestion import DEFAULT_PDF_DIRECTORY, ingest_pdfs, load_and_split_pdfs
+from rag.ingestion import (
+    DEFAULT_PDF_DIRECTORY,
+    embed_query,
+    ingest_pdfs,
+    load_and_split_pdfs,
+)
 from rag.vector_store import get_vector_store
 
 
@@ -55,6 +60,19 @@ def run_persistent_ingestion_check(persist_directory: str) -> None:
 
 
 class TestPdfIngestion(unittest.TestCase):
+    def test_embeds_customer_query_with_the_configured_embedding_interface(self) -> None:
+        embeddings = LocalTestEmbeddings()
+        query = "Can I return my laptop?"
+
+        self.assertEqual(
+            embed_query(query, embeddings=embeddings),
+            embeddings.embed_query(query),
+        )
+
+    def test_rejects_blank_customer_query(self) -> None:
+        with self.assertRaisesRegex(ValueError, "query must contain text"):
+            embed_query("   ", embeddings=LocalTestEmbeddings())
+
     def test_loads_and_splits_existing_pdfs_with_source_metadata(self) -> None:
         chunks = load_and_split_pdfs(DEFAULT_PDF_DIRECTORY, chunk_size=500, chunk_overlap=50)
 

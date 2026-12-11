@@ -18,3 +18,9 @@ and page/source metadata in .chroma_db so the knowledge base persists across run
 Chunk IDs are stable, so rerunning ingestion does not add duplicate unchanged
 chunks. To run ingestion tests without a Google API key, run:
 python -m unittest discover -s tests -p test_rag.py
+
+Validation run
+The focused RAG test suite was also run with the project virtual environment:
+.venv\Scripts\python.exe -m unittest discover -s tests -p test_rag.py
+
+The validation run completed with 5 tests passing.

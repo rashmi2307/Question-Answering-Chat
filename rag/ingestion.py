@@ -9,6 +9,7 @@ from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
 from langchain_text_splitters import RecursiveCharacterTextSplitter
 
+from rag.embeddings import create_embeddings
 from rag.vector_store import DEFAULT_PERSIST_DIRECTORY, get_vector_store
 
 
@@ -17,6 +18,19 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_PDF_DIRECTORY = PROJECT_ROOT / "data" / "knowledge_base"
 DEFAULT_CHUNK_SIZE = 1000
 DEFAULT_CHUNK_OVERLAP = 200
+
+
+def embed_query(
+    query: str,
+    *,
+    embeddings: Embeddings | None = None,
+) -> list[float]:
+    """Convert a customer query into the same embedding space as stored chunks."""
+    if not query.strip():
+        raise ValueError("query must contain text")
+
+    embedding_client = embeddings if embeddings is not None else create_embeddings()
+    return embedding_client.embed_query(query)
 
 
 def load_and_split_pdfs(
