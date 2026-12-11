@@ -10,6 +10,9 @@ from rag.ingestion import embed_query
 from rag.vector_store import DEFAULT_PERSIST_DIRECTORY, get_vector_store
 
 
+DEFAULT_MAX_DISTANCE = 0.75
+
+
 def search_chunks(
     query: str,
     persist_directory: str | Path = DEFAULT_PERSIST_DIRECTORY,
@@ -46,3 +49,29 @@ def retrieve_chunks(
     )
     ranked_chunks.sort(key=lambda result: result[1])
     return [document for document, _ in ranked_chunks]
+
+
+def retrieve_relevant_chunks(
+    query: str,
+    persist_directory: str | Path = DEFAULT_PERSIST_DIRECTORY,
+    *,
+    embeddings: Embeddings | None = None,
+    k: int = 4,
+    max_distance: float = DEFAULT_MAX_DISTANCE,
+) -> list[Document]:
+    """Return chunks within the configured maximum Chroma distance."""
+    if max_distance < 0:
+        raise ValueError("max_distance must be non-negative")
+
+    ranked_chunks = search_chunks(
+        query,
+        persist_directory,
+        embeddings=embeddings,
+        k=k,
+    )
+    ranked_chunks.sort(key=lambda result: result[1])
+    return [
+        document
+        for document, distance in ranked_chunks
+        if distance <= max_distance
+    ]

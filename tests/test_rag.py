@@ -16,7 +16,11 @@ from rag.ingestion import (
     ingest_pdfs,
     load_and_split_pdfs,
 )
-from rag.retriever import retrieve_chunks, search_chunks
+from rag.retriever import (
+    retrieve_chunks,
+    retrieve_relevant_chunks,
+    search_chunks,
+)
 from rag.vector_store import get_vector_store
 
 
@@ -102,6 +106,34 @@ def run_persistent_retrieval_check(persist_directory: str) -> None:
         (document.page_content, document.metadata)
         for document in documents
     ]))
+
+
+def run_persistent_relevance_check(persist_directory: str) -> None:
+    """Run relevance filtering in a child process so Windows releases Chroma files."""
+    embeddings = LocalTestEmbeddings()
+    vector_store = get_vector_store(persist_directory, embeddings=embeddings)
+    vector_store.add_texts(
+        ["Can I return my laptop?"],
+        metadatas=[{"source": "return_policy.pdf", "page": 2}],
+    )
+    exact = retrieve_relevant_chunks(
+        "Can I return my laptop?",
+        persist_directory,
+        embeddings=embeddings,
+        k=1,
+        max_distance=0.0,
+    )
+    unrelated = retrieve_relevant_chunks(
+        "What is the weather today?",
+        persist_directory,
+        embeddings=embeddings,
+        k=1,
+        max_distance=0.0,
+    )
+    print(json.dumps((
+        [document.page_content for document in exact],
+        [document.page_content for document in unrelated],
+    )))
 
 
 class TestPdfIngestion(unittest.TestCase):
@@ -193,6 +225,47 @@ class TestPdfIngestion(unittest.TestCase):
         self.assertEqual(retrieved[0][0], "Can I return my laptop?")
         self.assertEqual(retrieved[0][1]["source"], "return_policy.pdf")
         self.assertEqual(retrieved[0][1]["page"], 2)
+
+    def test_filters_chunks_that_exceed_the_relevance_threshold(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            persist_directory = Path(temporary_directory) / "chroma"
+            environment = os.environ.copy()
+            test_directory = str(Path(__file__).resolve().parent)
+            existing_python_path = environment.get("PYTHONPATH", "")
+            environment["PYTHONPATH"] = os.pathsep.join(
+                path for path in (test_directory, existing_python_path) if path
+            )
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    (
+                        "import sys; "
+                        "from test_rag import run_persistent_relevance_check; "
+                        "run_persistent_relevance_check(sys.argv[1])"
+                    ),
+                    str(persist_directory),
+                ],
+                check=True,
+                capture_output=True,
+                cwd=PROJECT_ROOT,
+                env=environment,
+                text=True,
+            )
+            exact, unrelated = json.loads(
+                result.stdout.strip().splitlines()[-1]
+            )
+
+        self.assertEqual(exact, ["Can I return my laptop?"])
+        self.assertEqual(unrelated, [])
+
+    def test_rejects_negative_relevance_threshold(self) -> None:
+        with self.assertRaisesRegex(ValueError, "max_distance must be non-negative"):
+            retrieve_relevant_chunks(
+                "Can I return my laptop?",
+                embeddings=LocalTestEmbeddings(),
+                max_distance=-0.1,
+            )
 
     def test_loads_and_splits_existing_pdfs_with_source_metadata(self) -> None:
         chunks = load_and_split_pdfs(DEFAULT_PDF_DIRECTORY, chunk_size=500, chunk_overlap=50)
