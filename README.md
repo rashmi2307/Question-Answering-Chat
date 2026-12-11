@@ -1,35 +1,174 @@
-Virtual Environment Creation
+# SupportQI Standalone RAG
+
+SupportQI Standalone RAG is a document-grounded question-answering application
+built with LangChain, Google Gemini, ChromaDB, and Streamlit.
+
+The application:
+
+- Loads PDF documents from `data\knowledge_base`.
+- Splits PDF text into searchable chunks.
+- Creates embeddings with Google's `gemini-embedding-001` model.
+- Stores vectors, text, and source metadata in a persistent ChromaDB collection.
+- Retrieves relevant chunks for a customer question.
+- Generates answers with Google's `gemini-2.5-flash` chat model.
+- Displays PDF source names and page numbers.
+- Returns a safe fallback when no relevant document information is found.
+
+## Requirements
+
+- Windows
+- Python 3.10 or newer
+- A Google API key with access to the configured Gemini models
+
+## Setup
+
+Run all commands from the project root directory.
+
+### 1. Create the virtual environment
+
+```powershell
 python -m venv .venv
+```
+
+### 2. Activate the virtual environment
+
+```powershell
 .venv\Scripts\activate.bat
+```
 
-Install Requirements
+### 3. Upgrade pip
+
+```powershell
+python -m pip install --upgrade pip
+```
+
+### 4. Install the requirements
+
+```powershell
 python -m pip install -r requirements.txt
-python.exe -m pip install --upgrade pip
+```
 
-PDF document ingestion
-1. Add GOOGLE_API_KEY to the project .env file 
-2. Run: python -m rag.ingestion
+### 5. Add the Google API key
 
-The ingestion command loads each PDF in data/knowledge_base with LangChain's
-PyPDFLoader, extracts page text and metadata, and splits it into 1,000-character
-chunks with 200 characters of overlap. LangChain's Google GenAI embedding model
-converts each chunk into a vector. Chroma saves the vector, original chunk text,
-and page/source metadata in .chroma_db so the knowledge base persists across runs.
-Chunk IDs are stable, so rerunning ingestion does not add duplicate unchanged
-chunks. To run ingestion tests without a Google API key, run:
-python -m unittest discover -s tests -p test_rag.py
+Create a `.env` file in the project root and add:
 
-Validation run
-The focused RAG test suite was also run with the project virtual environment:
-.venv\Scripts\python.exe -m unittest discover -s tests -p test_rag.py
+```text
+GOOGLE_API_KEY=your_google_api_key
+```
 
-The validation run completed with 5 tests passing.
+Do not commit the `.env` file or expose your API key.
 
-Standalone RAG interface
-Run the customer-facing RAG interface from the project root:
+## Run the standalone RAG application
+
+After activating the virtual environment:
+
+```powershell
+python -m streamlit run app\streamlit_app.py
+```
+
+Or run it directly with the existing virtual environment:
+
+```powershell
 .venv\Scripts\python.exe -m streamlit run app\streamlit_app.py
+```
 
-The interface lets you index the existing PDFs in data\knowledge_base, upload
-and index additional PDFs, ask a question, and view the answer with PDF/page
-source references. Questions outside the knowledge base display the safe
-"I cannot find a reliable answer in the uploaded documents." response.
+Open the local URL shown by Streamlit, normally:
+
+```text
+http://localhost:8501
+```
+
+### Using the application
+
+1. In the sidebar, confirm the existing PDFs listed under
+   `data\knowledge_base`.
+2. Click **Index existing PDFs** to ingest them into ChromaDB.
+3. Alternatively, upload one or more PDFs and click
+   **Save and index uploaded PDFs**.
+4. Enter a customer question, such as:
+
+   ```text
+   Can I return my laptop?
+   ```
+
+5. Click **Get answer**.
+6. Review the generated answer and its PDF/page source references.
+
+For a question unrelated to the uploaded documents, the application displays:
+
+```text
+I cannot find a reliable answer in the uploaded documents.
+```
+
+## Ingest PDFs from the command line
+
+To ingest the existing PDFs without using Streamlit:
+
+```powershell
+python -m rag.ingestion
+```
+
+The ingestion command:
+
+- Loads PDFs from `data\knowledge_base`.
+- Splits text into chunks of 1,000 characters with 200 characters of overlap.
+- Creates embeddings with `gemini-embedding-001`.
+- Stores vectors, original text, and PDF/page metadata in `.chroma_db`.
+- Uses stable chunk IDs so rerunning ingestion does not duplicate unchanged
+  chunks.
+
+## Run tests
+
+Run the focused RAG test suite:
+
+```powershell
+python -m unittest discover -s tests -p test_rag.py
+```
+
+Or use the existing virtual environment directly:
+
+```powershell
+.venv\Scripts\python.exe -m unittest discover -s tests -p test_rag.py
+```
+
+The tests cover:
+
+- PDF loading and chunking
+- Query embedding
+- ChromaDB search
+- Top-chunk selection
+- Relevance filtering
+- Grounded answer generation
+- PDF/page source references
+- Safe fallback for unrelated questions
+- Complete relevant and unrelated RAG workflows
+
+## Project structure
+
+```text
+app\
+  streamlit_app.py       Standalone customer-facing RAG interface
+rag\
+  embeddings.py          Google embedding model configuration
+  ingestion.py           PDF loading, chunking, and ChromaDB ingestion
+  retriever.py           Retrieval, relevance filtering, answer generation,
+                         and source references
+  vector_store.py        Persistent ChromaDB collection configuration
+data\
+  knowledge_base\        Existing PDF documents
+tests\
+  test_rag.py            Focused RAG tests
+.chroma_db\              Persistent vector database
+requirements.txt         Python dependencies
+```
+
+## Manual verification checklist
+
+1. Start the Streamlit application.
+2. Index the existing PDFs.
+3. Ask a question supported by the PDFs.
+4. Confirm the answer is grounded in the documents.
+5. Confirm the displayed source includes a PDF filename and page number.
+6. Ask a question unrelated to the PDFs.
+7. Confirm the application displays the safe fallback instead of inventing an
+   answer.
