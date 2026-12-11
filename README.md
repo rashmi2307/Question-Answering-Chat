@@ -80,7 +80,7 @@ http://localhost:8501
 
 ## Implementation preview
 
-![Question Answering Chat interface](data/images/Screenshot%202026-12-12%20012919.png)
+![Question Answering Chat interface](Images/Screenshot%202026-12-12%20012919.png)
 
 ### Using the chatbot interface
 
