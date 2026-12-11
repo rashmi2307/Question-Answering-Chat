@@ -142,6 +142,63 @@ def run_persistent_relevance_check(persist_directory: str) -> None:
     )))
 
 
+def run_persistent_workflow_check(persist_directory: str) -> None:
+    """Run the complete RAG workflow in a child process."""
+    embeddings = LocalTestEmbeddings()
+    vector_store = get_vector_store(persist_directory, embeddings=embeddings)
+    vector_store.add_texts(
+        ["Products can be returned within 7 days."],
+        metadatas=[{"source": "return_policy.pdf", "page": 0}],
+    )
+
+    def respond(prompt: str) -> AIMessage:
+        if "Products can be returned within 7 days." not in prompt:
+            raise AssertionError("retrieved context was not supplied to the model")
+        return AIMessage(content="Products can be returned within 7 days.")
+
+    relevant_chunks = retrieve_relevant_chunks(
+        "Products can be returned within 7 days.",
+        persist_directory,
+        embeddings=embeddings,
+        k=1,
+        max_distance=0.0,
+    )
+    relevant = generate_answer_with_sources(
+        "Products can be returned within 7 days.",
+        relevant_chunks,
+        chat_model=RunnableLambda(respond),
+    )
+
+    unrelated_chunks = retrieve_relevant_chunks(
+        "What is the weather today?",
+        persist_directory,
+        embeddings=embeddings,
+        k=1,
+        max_distance=0.0,
+    )
+    unrelated = generate_answer_with_sources(
+        "What is the weather today?",
+        unrelated_chunks,
+        chat_model=RunnableLambda(
+            lambda _: (_ for _ in ()).throw(
+                AssertionError("chat model should not be called")
+            )
+        ),
+    )
+    print(json.dumps((
+        relevant.answer,
+        [
+            (reference.source, reference.page)
+            for reference in relevant.sources
+        ],
+        unrelated.answer,
+        [
+            (reference.source, reference.page)
+            for reference in unrelated.sources
+        ],
+    )))
+
+
 class TestPdfIngestion(unittest.TestCase):
     def test_embeds_customer_query_with_the_configured_embedding_interface(self) -> None:
         embeddings = LocalTestEmbeddings()
@@ -299,6 +356,30 @@ class TestPdfIngestion(unittest.TestCase):
             captured_prompts[0],
         )
 
+    def test_extracts_text_from_structured_chat_response(self) -> None:
+        answer = generate_answer(
+            "Can I return my laptop?",
+            [
+                Document(
+                    page_content="Products can be returned within 7 days.",
+                    metadata={"source": "return_policy.pdf", "page": 0},
+                )
+            ],
+            chat_model=RunnableLambda(
+                lambda _: AIMessage(
+                    content=[
+                        {
+                            "type": "text",
+                            "text": "Products can be returned within 7 days.",
+                            "extras": {},
+                        }
+                    ]
+                )
+            ),
+        )
+
+        self.assertEqual(answer, "Products can be returned within 7 days.")
+
     def test_returns_safe_fallback_without_relevant_chunks(self) -> None:
         answer = generate_answer(
             "What is the weather today?",
@@ -341,6 +422,44 @@ class TestPdfIngestion(unittest.TestCase):
             [(reference.source, reference.page) for reference in result.sources],
             [("return_policy.pdf", 1), ("return_policy.pdf", 2)],
         )
+
+    def test_complete_rag_workflow_for_relevant_and_unrelated_questions(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            persist_directory = Path(temporary_directory) / "chroma"
+            environment = os.environ.copy()
+            test_directory = str(Path(__file__).resolve().parent)
+            existing_python_path = environment.get("PYTHONPATH", "")
+            environment["PYTHONPATH"] = os.pathsep.join(
+                path for path in (test_directory, existing_python_path) if path
+            )
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    (
+                        "import sys; "
+                        "from test_rag import run_persistent_workflow_check; "
+                        "run_persistent_workflow_check(sys.argv[1])"
+                    ),
+                    str(persist_directory),
+                ],
+                check=True,
+                capture_output=True,
+                cwd=PROJECT_ROOT,
+                env=environment,
+                text=True,
+            )
+            relevant_answer, relevant_sources, unrelated_answer, unrelated_sources = (
+                json.loads(result.stdout.strip().splitlines()[-1])
+            )
+
+        self.assertEqual(
+            relevant_answer,
+            "Products can be returned within 7 days.",
+        )
+        self.assertEqual(relevant_sources, [["return_policy.pdf", 1]])
+        self.assertEqual(unrelated_answer, NO_RELEVANT_ANSWER)
+        self.assertEqual(unrelated_sources, [])
 
     def test_loads_and_splits_existing_pdfs_with_source_metadata(self) -> None:
         chunks = load_and_split_pdfs(DEFAULT_PDF_DIRECTORY, chunk_size=500, chunk_overlap=50)

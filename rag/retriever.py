@@ -144,8 +144,18 @@ def generate_answer(
     model = chat_model if chat_model is not None else create_chat_model()
     response = model.invoke(prompt)
     if isinstance(response, BaseMessage):
-        if isinstance(response.content, str):
-            return response.content
+        content = response.content
+        if isinstance(content, str):
+            return content
+        if isinstance(content, list):
+            text_blocks = [
+                block["text"]
+                for block in content
+                if isinstance(block, dict)
+                and isinstance(block.get("text"), str)
+            ]
+            if text_blocks:
+                return "".join(text_blocks)
         raise TypeError("chat model returned non-text content")
     if isinstance(response, str):
         return response

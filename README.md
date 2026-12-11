@@ -24,3 +24,12 @@ The focused RAG test suite was also run with the project virtual environment:
 .venv\Scripts\python.exe -m unittest discover -s tests -p test_rag.py
 
 The validation run completed with 5 tests passing.
+
+Standalone RAG interface
+Run the customer-facing RAG interface from the project root:
+.venv\Scripts\python.exe -m streamlit run app\streamlit_app.py
+
+The interface lets you index the existing PDFs in data\knowledge_base, upload
+and index additional PDFs, ask a question, and view the answer with PDF/page
+source references. Questions outside the knowledge base display the safe
+"I cannot find a reliable answer in the uploaded documents." response.
