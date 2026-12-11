@@ -1,6 +1,7 @@
 """Retrieve relevant Chroma chunks and generate grounded answers."""
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -21,6 +22,22 @@ NO_RELEVANT_ANSWER = (
     "I cannot find a reliable answer in the uploaded documents."
 )
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+
+@dataclass(frozen=True)
+class SourceReference:
+    """A one-based PDF page reference used by a grounded answer."""
+
+    source: str
+    page: int
+
+
+@dataclass(frozen=True)
+class AnswerWithSources:
+    """An answer together with the PDF pages that support it."""
+
+    answer: str
+    sources: list[SourceReference]
 
 
 def create_chat_model() -> ChatGoogleGenerativeAI:
@@ -133,3 +150,35 @@ def generate_answer(
     if isinstance(response, str):
         return response
     raise TypeError("chat model returned an unsupported response")
+
+
+def generate_answer_with_sources(
+    query: str,
+    chunks: list[Document],
+    *,
+    chat_model: Runnable | None = None,
+) -> AnswerWithSources:
+    """Generate a grounded answer and return unique PDF source references."""
+    if not query.strip():
+        raise ValueError("query must contain text")
+    if not chunks:
+        return AnswerWithSources(answer=NO_RELEVANT_ANSWER, sources=[])
+
+    references: list[SourceReference] = []
+    seen_references: set[tuple[str, int]] = set()
+    for chunk in chunks:
+        source = chunk.metadata.get("source")
+        page = chunk.metadata.get("page")
+        if not isinstance(source, str) or not source:
+            raise ValueError("retrieved chunk is missing source metadata")
+        if not isinstance(page, int) or isinstance(page, bool):
+            raise ValueError("retrieved chunk is missing valid page metadata")
+
+        reference = SourceReference(source=source, page=page + 1)
+        identity = (reference.source, reference.page)
+        if identity not in seen_references:
+            references.append(reference)
+            seen_references.add(identity)
+
+    answer = generate_answer(query, chunks, chat_model=chat_model)
+    return AnswerWithSources(answer=answer, sources=references)

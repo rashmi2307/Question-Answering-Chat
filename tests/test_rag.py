@@ -21,6 +21,7 @@ from rag.ingestion import (
 )
 from rag.retriever import (
     NO_RELEVANT_ANSWER,
+    generate_answer_with_sources,
     generate_answer,
     retrieve_chunks,
     retrieve_relevant_chunks,
@@ -310,6 +311,36 @@ class TestPdfIngestion(unittest.TestCase):
         )
 
         self.assertEqual(answer, NO_RELEVANT_ANSWER)
+
+    def test_returns_unique_pdf_source_references(self) -> None:
+        chunks = [
+            Document(
+                page_content="Products can be returned within 7 days.",
+                metadata={"source": "return_policy.pdf", "page": 0},
+            ),
+            Document(
+                page_content="Eligibility conditions apply.",
+                metadata={"source": "return_policy.pdf", "page": 0},
+            ),
+            Document(
+                page_content="Returns require the original receipt.",
+                metadata={"source": "return_policy.pdf", "page": 1},
+            ),
+        ]
+
+        result = generate_answer_with_sources(
+            "Can I return my laptop?",
+            chunks,
+            chat_model=RunnableLambda(
+                lambda _: AIMessage(content="Products can be returned within 7 days.")
+            ),
+        )
+
+        self.assertEqual(result.answer, "Products can be returned within 7 days.")
+        self.assertEqual(
+            [(reference.source, reference.page) for reference in result.sources],
+            [("return_policy.pdf", 1), ("return_policy.pdf", 2)],
+        )
 
     def test_loads_and_splits_existing_pdfs_with_source_metadata(self) -> None:
         chunks = load_and_split_pdfs(DEFAULT_PDF_DIRECTORY, chunk_size=500, chunk_overlap=50)
