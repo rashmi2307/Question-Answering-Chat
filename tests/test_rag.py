@@ -16,7 +16,7 @@ from rag.ingestion import (
     ingest_pdfs,
     load_and_split_pdfs,
 )
-from rag.retriever import search_chunks
+from rag.retriever import retrieve_chunks, search_chunks
 from rag.vector_store import get_vector_store
 
 
@@ -79,6 +79,31 @@ def run_persistent_search_check(persist_directory: str) -> None:
     print(json.dumps((document.page_content, document.metadata, distance)))
 
 
+def run_persistent_retrieval_check(persist_directory: str) -> None:
+    """Run top-chunk selection in a child process so Windows releases Chroma files."""
+    embeddings = LocalTestEmbeddings()
+    query = "Can I return my laptop?"
+    vector_store = get_vector_store(persist_directory, embeddings=embeddings)
+    vector_store.add_texts(
+        [query, "Can I return my phone?", "What is the shipping time?"],
+        metadatas=[
+            {"source": "return_policy.pdf", "page": 2},
+            {"source": "return_policy.pdf", "page": 3},
+            {"source": "shipping_policy.pdf", "page": 1},
+        ],
+    )
+    documents = retrieve_chunks(
+        query,
+        persist_directory,
+        embeddings=embeddings,
+        k=2,
+    )
+    print(json.dumps([
+        (document.page_content, document.metadata)
+        for document in documents
+    ]))
+
+
 class TestPdfIngestion(unittest.TestCase):
     def test_embeds_customer_query_with_the_configured_embedding_interface(self) -> None:
         embeddings = LocalTestEmbeddings()
@@ -135,6 +160,39 @@ class TestPdfIngestion(unittest.TestCase):
                 embeddings=LocalTestEmbeddings(),
                 k=0,
             )
+
+    def test_retrieves_only_the_top_ranked_chunks(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            persist_directory = Path(temporary_directory) / "chroma"
+            environment = os.environ.copy()
+            test_directory = str(Path(__file__).resolve().parent)
+            existing_python_path = environment.get("PYTHONPATH", "")
+            environment["PYTHONPATH"] = os.pathsep.join(
+                path for path in (test_directory, existing_python_path) if path
+            )
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    (
+                        "import sys; "
+                        "from test_rag import run_persistent_retrieval_check; "
+                        "run_persistent_retrieval_check(sys.argv[1])"
+                    ),
+                    str(persist_directory),
+                ],
+                check=True,
+                capture_output=True,
+                cwd=PROJECT_ROOT,
+                env=environment,
+                text=True,
+            )
+            retrieved = json.loads(result.stdout.strip().splitlines()[-1])
+
+        self.assertEqual(len(retrieved), 2)
+        self.assertEqual(retrieved[0][0], "Can I return my laptop?")
+        self.assertEqual(retrieved[0][1]["source"], "return_policy.pdf")
+        self.assertEqual(retrieved[0][1]["page"], 2)
 
     def test_loads_and_splits_existing_pdfs_with_source_metadata(self) -> None:
         chunks = load_and_split_pdfs(DEFAULT_PDF_DIRECTORY, chunk_size=500, chunk_overlap=50)

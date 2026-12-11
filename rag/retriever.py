@@ -28,3 +28,21 @@ def search_chunks(
         query_embedding,
         k=k,
     )
+
+
+def retrieve_chunks(
+    query: str,
+    persist_directory: str | Path = DEFAULT_PERSIST_DIRECTORY,
+    *,
+    embeddings: Embeddings | None = None,
+    k: int = 4,
+) -> list[Document]:
+    """Return the top-ranked Chroma chunks for a customer query."""
+    ranked_chunks = search_chunks(
+        query,
+        persist_directory,
+        embeddings=embeddings,
+        k=k,
+    )
+    ranked_chunks.sort(key=lambda result: result[1])
+    return [document for document, _ in ranked_chunks]
