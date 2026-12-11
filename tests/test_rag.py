@@ -16,6 +16,7 @@ from rag.ingestion import (
     ingest_pdfs,
     load_and_split_pdfs,
 )
+from rag.retriever import search_chunks
 from rag.vector_store import get_vector_store
 
 
@@ -59,6 +60,25 @@ def run_persistent_ingestion_check(persist_directory: str) -> None:
     print(json.dumps((first_count, first_ids, second_count, stored_ids)))
 
 
+def run_persistent_search_check(persist_directory: str) -> None:
+    """Run Chroma search in a child process so Windows can release its open files."""
+    embeddings = LocalTestEmbeddings()
+    query = "Can I return my laptop?"
+    vector_store = get_vector_store(persist_directory, embeddings=embeddings)
+    vector_store.add_texts(
+        [query],
+        metadatas=[{"source": "return_policy.pdf", "page": 2}],
+    )
+    results = search_chunks(
+        query,
+        persist_directory,
+        embeddings=embeddings,
+        k=1,
+    )
+    document, distance = results[0]
+    print(json.dumps((document.page_content, document.metadata, distance)))
+
+
 class TestPdfIngestion(unittest.TestCase):
     def test_embeds_customer_query_with_the_configured_embedding_interface(self) -> None:
         embeddings = LocalTestEmbeddings()
@@ -72,6 +92,49 @@ class TestPdfIngestion(unittest.TestCase):
     def test_rejects_blank_customer_query(self) -> None:
         with self.assertRaisesRegex(ValueError, "query must contain text"):
             embed_query("   ", embeddings=LocalTestEmbeddings())
+
+    def test_searches_chroma_with_the_customer_query_embedding(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            persist_directory = Path(temporary_directory) / "chroma"
+            environment = os.environ.copy()
+            test_directory = str(Path(__file__).resolve().parent)
+            existing_python_path = environment.get("PYTHONPATH", "")
+            environment["PYTHONPATH"] = os.pathsep.join(
+                path for path in (test_directory, existing_python_path) if path
+            )
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    (
+                        "import sys; "
+                        "from test_rag import run_persistent_search_check; "
+                        "run_persistent_search_check(sys.argv[1])"
+                    ),
+                    str(persist_directory),
+                ],
+                check=True,
+                capture_output=True,
+                cwd=PROJECT_ROOT,
+                env=environment,
+                text=True,
+            )
+            document_content, metadata, distance = json.loads(
+                result.stdout.strip().splitlines()[-1]
+            )
+
+        self.assertEqual(document_content, "Can I return my laptop?")
+        self.assertEqual(metadata["source"], "return_policy.pdf")
+        self.assertEqual(metadata["page"], 2)
+        self.assertGreaterEqual(distance, 0.0)
+
+    def test_rejects_non_positive_search_count(self) -> None:
+        with self.assertRaisesRegex(ValueError, "k must be positive"):
+            search_chunks(
+                "Can I return my laptop?",
+                embeddings=LocalTestEmbeddings(),
+                k=0,
+            )
 
     def test_loads_and_splits_existing_pdfs_with_source_metadata(self) -> None:
         chunks = load_and_split_pdfs(DEFAULT_PDF_DIRECTORY, chunk_size=500, chunk_overlap=50)

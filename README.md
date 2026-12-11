@@ -7,7 +7,7 @@ python -m pip install -r requirements.txt
 python.exe -m pip install --upgrade pip
 
 PDF document ingestion
-1. Add GOOGLE_API_KEY to the project .env file (or set it in your environment).
+1. Add GOOGLE_API_KEY to the project .env file 
 2. Run: python -m rag.ingestion
 
 The ingestion command loads each PDF in data/knowledge_base with LangChain's
