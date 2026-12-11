@@ -18,6 +18,7 @@ from rag.ingestion import (
     embed_query,
     ingest_pdfs,
     load_and_split_pdfs,
+    remove_pdf_vectors,
 )
 from rag.retriever import (
     NO_RELEVANT_ANSWER,
@@ -140,6 +141,26 @@ def run_persistent_relevance_check(persist_directory: str) -> None:
         [document.page_content for document in exact],
         [document.page_content for document in unrelated],
     )))
+
+
+def run_persistent_remove_check(persist_directory: str) -> None:
+    """Run source-vector deletion in a child process."""
+    embeddings = LocalTestEmbeddings()
+    vector_store = get_vector_store(persist_directory, embeddings=embeddings)
+    vector_store.add_texts(
+        ["Return policy", "Shipping policy"],
+        metadatas=[
+            {"source": "return_policy.pdf", "page": 0},
+            {"source": "shipping_policy.pdf", "page": 0},
+        ],
+    )
+    removed_count = remove_pdf_vectors(
+        "return_policy.pdf",
+        persist_directory,
+        embeddings=embeddings,
+    )
+    remaining = vector_store.get(where={"source": "shipping_policy.pdf"})
+    print(json.dumps((removed_count, len(remaining["ids"]))))
 
 
 def run_persistent_workflow_check(persist_directory: str) -> None:
@@ -329,6 +350,39 @@ class TestPdfIngestion(unittest.TestCase):
                 embeddings=LocalTestEmbeddings(),
                 max_distance=-0.1,
             )
+
+    def test_removes_only_vectors_for_the_selected_pdf(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary_directory:
+            persist_directory = Path(temporary_directory) / "chroma"
+            environment = os.environ.copy()
+            test_directory = str(Path(__file__).resolve().parent)
+            existing_python_path = environment.get("PYTHONPATH", "")
+            environment["PYTHONPATH"] = os.pathsep.join(
+                path for path in (test_directory, existing_python_path) if path
+            )
+            result = subprocess.run(
+                [
+                    sys.executable,
+                    "-c",
+                    (
+                        "import sys; "
+                        "from test_rag import run_persistent_remove_check; "
+                        "run_persistent_remove_check(sys.argv[1])"
+                    ),
+                    str(persist_directory),
+                ],
+                check=True,
+                capture_output=True,
+                cwd=PROJECT_ROOT,
+                env=environment,
+                text=True,
+            )
+            removed_count, remaining_count = json.loads(
+                result.stdout.strip().splitlines()[-1]
+            )
+
+        self.assertEqual(removed_count, 1)
+        self.assertEqual(remaining_count, 1)
 
     def test_generates_answer_from_supplied_context(self) -> None:
         captured_prompts: list[str] = []

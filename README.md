@@ -1,6 +1,6 @@
-# SupportQI Standalone RAG
+# Question Answering Chat
 
-SupportQI Standalone RAG is a document-grounded question-answering application
+Question Answering Chat is a document-grounded question-answering application
 built with LangChain, Google Gemini, ChromaDB, and Streamlit.
 
 The application:
@@ -58,7 +58,7 @@ GOOGLE_API_KEY=your_google_api_key
 
 Do not commit the `.env` file or expose your API key.
 
-## Run the standalone RAG application
+## Run Question Answering Chat
 
 After activating the virtual environment:
 
@@ -78,21 +78,25 @@ Open the local URL shown by Streamlit, normally:
 http://localhost:8501
 ```
 
-### Using the application
+## Implementation preview
+
+![Question Answering Chat interface](data/images/Screenshot%202026-12-12%20012919.png)
+
+### Using the chatbot interface
 
 1. In the sidebar, confirm the existing PDFs listed under
    `data\knowledge_base`.
 2. Click **Index existing PDFs** to ingest them into ChromaDB.
-3. Alternatively, upload one or more PDFs and click
-   **Save and index uploaded PDFs**.
-4. Enter a customer question, such as:
+3. To add documents, upload one or more PDFs and click **Add and index PDFs**.
+4. To remove a document, click **Remove** beside its PDF name in the sidebar.
+5. Enter a customer question in the chat box and press Enter, such as:
 
    ```text
    Can I return my laptop?
    ```
 
-5. Click **Get answer**.
 6. Review the generated answer and its PDF/page source references.
+7. Use **Clear chat** in the sidebar to start a new conversation.
 
 For a question unrelated to the uploaded documents, the application displays:
 
@@ -147,7 +151,7 @@ The tests cover:
 
 ```text
 app\
-  streamlit_app.py       Standalone customer-facing RAG interface
+  streamlit_app.py       Question Answering Chat interface
 rag\
   embeddings.py          Google embedding model configuration
   ingestion.py           PDF loading, chunking, and ChromaDB ingestion

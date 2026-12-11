@@ -1,10 +1,15 @@
-"""Standalone Streamlit interface for the SupportQI RAG workflow."""
+"""Standalone chatbot interface for the SupportQI RAG workflow."""
 
 from pathlib import Path
+from typing import Any
 
 import streamlit as st
 
-from rag.ingestion import DEFAULT_PDF_DIRECTORY, ingest_pdfs
+from rag.ingestion import (
+    DEFAULT_PDF_DIRECTORY,
+    ingest_pdfs,
+    remove_pdf_vectors,
+)
 from rag.retriever import (
     NO_RELEVANT_ANSWER,
     generate_answer_with_sources,
@@ -12,102 +17,170 @@ from rag.retriever import (
 )
 
 
-def save_uploaded_pdfs(uploaded_files: list[object]) -> None:
-    """Save uploaded PDFs to the project's knowledge-base directory."""
+def save_uploaded_pdfs(uploaded_files: list[Any]) -> list[str]:
+    """Save uploaded PDFs and return their file names."""
     DEFAULT_PDF_DIRECTORY.mkdir(parents=True, exist_ok=True)
+    saved_names: list[str] = []
     for uploaded_file in uploaded_files:
         file_name = Path(uploaded_file.name).name
         if not file_name.lower().endswith(".pdf"):
             raise ValueError(f"Only PDF files are supported: {file_name}")
         destination = DEFAULT_PDF_DIRECTORY / file_name
         destination.write_bytes(uploaded_file.getvalue())
+        saved_names.append(file_name)
+    return saved_names
 
 
-def index_existing_pdfs() -> None:
+def index_existing_pdfs() -> int:
     """Ingest the PDFs already stored in the knowledge-base directory."""
-    chunk_count = ingest_pdfs()
-    st.success(f"Indexed {chunk_count} chunks from the existing PDFs.")
+    return ingest_pdfs()
 
 
-def index_uploaded_pdfs(uploaded_files: list[object]) -> None:
-    """Save and ingest PDFs selected in the uploader."""
-    save_uploaded_pdfs(uploaded_files)
-    chunk_count = ingest_pdfs()
-    st.success(f"Saved and indexed {chunk_count} chunks from the uploaded PDFs.")
+def index_uploaded_pdfs(uploaded_files: list[Any]) -> int:
+    """Replace vectors for uploaded file names and ingest the current PDFs."""
+    saved_names = save_uploaded_pdfs(uploaded_files)
+    for file_name in saved_names:
+        remove_pdf_vectors(file_name)
+    return ingest_pdfs()
 
 
-def ask_question(query: str) -> None:
-    """Run the complete RAG workflow and display its answer and sources."""
-    if not query.strip():
-        st.warning("Enter a customer question.")
-        return
+def remove_document(file_name: str) -> int:
+    """Delete a PDF's vectors and remove the PDF file."""
+    removed_vectors = remove_pdf_vectors(file_name)
+    pdf_path = DEFAULT_PDF_DIRECTORY / file_name
+    if not pdf_path.is_file():
+        raise FileNotFoundError(f"PDF file does not exist: {file_name}")
+    pdf_path.unlink()
+    return removed_vectors
 
-    with st.spinner("Searching the knowledge base..."):
-        chunks = retrieve_relevant_chunks(query)
-        result = generate_answer_with_sources(query, chunks)
 
-    st.subheader("Answer")
-    if result.answer == NO_RELEVANT_ANSWER:
-        st.warning(result.answer)
-    else:
-        st.write(result.answer)
-
-    st.subheader("Sources")
-    if result.sources:
-        for reference in result.sources:
-            st.write(f"- `{reference.source}`, page {reference.page}")
+def render_sources(sources: list[tuple[str, int]]) -> None:
+    """Render PDF/page source references."""
+    if sources:
+        for source, page in sources:
+            st.caption(f"Source: `{source}`, page {page}")
     else:
         st.caption("No source references were found.")
 
 
-st.set_page_config(page_title="SupportQI RAG", page_icon="📚", layout="wide")
-st.title("SupportQI - Standalone RAG")
-st.write(
-    "Upload PDFs or use the existing knowledge-base PDFs, then ask a question "
-    "about their contents."
+def answer_question(query: str) -> tuple[str, list[tuple[str, int]]]:
+    """Run retrieval, relevance filtering, generation, and source extraction."""
+    chunks = retrieve_relevant_chunks(query)
+    result = generate_answer_with_sources(query, chunks)
+    sources = [(reference.source, reference.page) for reference in result.sources]
+    return result.answer, sources
+
+
+st.set_page_config(
+    page_title="Question Answering Chat",
+    page_icon="📚",
+    layout="wide",
 )
+
+st.markdown(
+    """
+    <style>
+    .block-container { padding-top: 2rem; padding-bottom: 5rem; }
+    [data-testid="stSidebar"] { background-color: #f8fafc; }
+    [data-testid="stChatInput"] textarea { font-size: 1rem; }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+if "messages" not in st.session_state:
+    st.session_state.messages = []
 
 with st.sidebar:
     st.header("Knowledge base")
+    st.caption("Upload PDFs or remove documents from the current knowledge base.")
 
     existing_pdfs = sorted(DEFAULT_PDF_DIRECTORY.glob("*.pdf"))
     if existing_pdfs:
-        st.write("Existing PDFs:")
         for pdf_path in existing_pdfs:
-            st.write(f"- `{pdf_path.name}`")
+            columns = st.columns([4, 1])
+            with columns[0]:
+                st.write(pdf_path.name)
+            with columns[1]:
+                if st.button(
+                    "Remove",
+                    key=f"remove_{pdf_path.name}",
+                    help=f"Remove {pdf_path.name}",
+                ):
+                    try:
+                        remove_document(pdf_path.name)
+                        st.success(f"Removed {pdf_path.name}.")
+                        st.rerun()
+                    except (FileNotFoundError, OSError, RuntimeError, ValueError) as error:
+                        st.error(str(error))
     else:
         st.info("No existing PDFs were found.")
 
-    if st.button("Index existing PDFs"):
+    if st.button("Index existing PDFs", use_container_width=True):
         try:
             with st.spinner("Indexing existing PDFs..."):
-                index_existing_pdfs()
+                chunk_count = index_existing_pdfs()
+            st.success(f"Indexed {chunk_count} chunks.")
         except (FileNotFoundError, OSError, RuntimeError, ValueError) as error:
             st.error(str(error))
 
     st.divider()
     uploaded_files = st.file_uploader(
-        "Upload PDF files",
+        "Add PDF documents",
         type=["pdf"],
         accept_multiple_files=True,
     )
-    if st.button("Save and index uploaded PDFs"):
+    if st.button("Add and index PDFs", use_container_width=True):
         if not uploaded_files:
             st.warning("Select at least one PDF.")
         else:
             try:
-                with st.spinner("Saving and indexing uploaded PDFs..."):
-                    index_uploaded_pdfs(uploaded_files)
+                with st.spinner("Saving and indexing PDFs..."):
+                    chunk_count = index_uploaded_pdfs(uploaded_files)
+                st.success(f"Indexed {chunk_count} chunks.")
+                st.rerun()
             except (OSError, RuntimeError, ValueError) as error:
                 st.error(str(error))
 
-st.header("Ask a question")
-query = st.text_input(
-    "Customer question",
-    placeholder="Can I return my laptop?",
+    st.divider()
+    if st.button("Clear chat", use_container_width=True):
+        st.session_state.messages = []
+        st.rerun()
+
+st.title("Question Answering Chat")
+st.caption(
+    "Ask questions about your uploaded PDF documents. "
+    "Answers are grounded in the knowledge base."
 )
-if st.button("Get answer", type="primary"):
+
+for message in st.session_state.messages:
+    with st.chat_message(message["role"]):
+        st.write(message["content"])
+        if message["role"] == "assistant":
+            render_sources(message["sources"])
+
+query = st.chat_input("Ask a question about your documents...")
+if query:
+    st.session_state.messages.append({"role": "user", "content": query})
+    with st.chat_message("user"):
+        st.write(query)
+
     try:
-        ask_question(query)
+        with st.chat_message("assistant"):
+            with st.spinner("Searching the knowledge base..."):
+                answer, sources = answer_question(query)
+            if answer == NO_RELEVANT_ANSWER:
+                st.warning(answer)
+            else:
+                st.write(answer)
+            render_sources(sources)
+        st.session_state.messages.append(
+            {
+                "role": "assistant",
+                "content": answer,
+                "sources": sources,
+            }
+        )
     except (FileNotFoundError, OSError, RuntimeError, ValueError) as error:
-        st.error(str(error))
+        with st.chat_message("assistant"):
+            st.error(str(error))

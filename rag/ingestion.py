@@ -110,6 +110,24 @@ def ingest_pdfs(
     return len(chunks)
 
 
+def remove_pdf_vectors(
+    source: str,
+    persist_directory: str | Path = DEFAULT_PERSIST_DIRECTORY,
+    *,
+    embeddings: Embeddings | None = None,
+) -> int:
+    """Delete all Chroma vectors associated with a PDF source name."""
+    if not source.strip():
+        raise ValueError("source must contain a PDF file name")
+
+    vector_store = get_vector_store(persist_directory, embeddings=embeddings)
+    stored = vector_store.get(where={"source": source}, include=["metadatas"])
+    ids = stored.get("ids", [])
+    if ids:
+        vector_store.delete(ids=ids)
+    return len(ids)
+
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
     chunk_count = ingest_pdfs()
