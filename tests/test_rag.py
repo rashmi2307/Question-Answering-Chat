@@ -8,7 +8,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from langchain_core.documents import Document
 from langchain_core.embeddings import Embeddings
+from langchain_core.messages import AIMessage
+from langchain_core.runnables import RunnableLambda
 
 from rag.ingestion import (
     DEFAULT_PDF_DIRECTORY,
@@ -17,6 +20,8 @@ from rag.ingestion import (
     load_and_split_pdfs,
 )
 from rag.retriever import (
+    NO_RELEVANT_ANSWER,
+    generate_answer,
     retrieve_chunks,
     retrieve_relevant_chunks,
     search_chunks,
@@ -266,6 +271,45 @@ class TestPdfIngestion(unittest.TestCase):
                 embeddings=LocalTestEmbeddings(),
                 max_distance=-0.1,
             )
+
+    def test_generates_answer_from_supplied_context(self) -> None:
+        captured_prompts: list[str] = []
+
+        def respond(prompt: str) -> AIMessage:
+            captured_prompts.append(prompt)
+            return AIMessage(content="Products can be returned within 7 days.")
+
+        answer = generate_answer(
+            "Can I return my laptop?",
+            [
+                Document(
+                    page_content="Products can be returned within 7 days.",
+                    metadata={"source": "return_policy.pdf", "page": 0},
+                )
+            ],
+            chat_model=RunnableLambda(respond),
+        )
+
+        self.assertEqual(answer, "Products can be returned within 7 days.")
+        self.assertEqual(len(captured_prompts), 1)
+        self.assertIn("Can I return my laptop?", captured_prompts[0])
+        self.assertIn(
+            "Products can be returned within 7 days.",
+            captured_prompts[0],
+        )
+
+    def test_returns_safe_fallback_without_relevant_chunks(self) -> None:
+        answer = generate_answer(
+            "What is the weather today?",
+            [],
+            chat_model=RunnableLambda(
+                lambda _: (_ for _ in ()).throw(
+                    AssertionError("chat model should not be called")
+                )
+            ),
+        )
+
+        self.assertEqual(answer, NO_RELEVANT_ANSWER)
 
     def test_loads_and_splits_existing_pdfs_with_source_metadata(self) -> None:
         chunks = load_and_split_pdfs(DEFAULT_PDF_DIRECTORY, chunk_size=500, chunk_overlap=50)
