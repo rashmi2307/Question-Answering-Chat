@@ -1,7 +1,14 @@
 """Standalone chatbot interface for the SupportQI RAG workflow."""
 
+import sys
 from pathlib import Path
 from typing import Any
+
+# Add the project root to Python's module search path
+PROJECT_ROOT = Path(__file__).resolve().parents[1]
+
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
 
 import streamlit as st
 
@@ -10,6 +17,7 @@ from rag.ingestion import (
     ingest_pdfs,
     remove_pdf_vectors,
 )
+
 from rag.retriever import (
     NO_RELEVANT_ANSWER,
     generate_answer_with_sources,
