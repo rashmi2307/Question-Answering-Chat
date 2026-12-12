@@ -58,6 +58,25 @@ GOOGLE_API_KEY=your_google_api_key
 
 Do not commit the `.env` file or expose your API key.
 
+### Deploy to Streamlit Community Cloud
+
+The `.env` file is not uploaded to GitHub, so the deployed app needs a separate
+secret:
+
+1. Open your app in Streamlit Community Cloud.
+2. Go to **Settings > Secrets**.
+3. Add:
+
+   ```toml
+   GOOGLE_API_KEY="your_google_api_key"
+   ```
+
+4. Save the secret and reboot the app.
+
+The app reads `GOOGLE_API_KEY` from the deployment secret when it is not already
+set in the environment. Keep the real key out of the repository and use a
+different key for local development if the key is ever exposed.
+
 ## Run Question Answering Chat
 
 After activating the virtual environment:

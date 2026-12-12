@@ -1,5 +1,6 @@
 """Standalone chatbot interface for the SupportQI RAG workflow."""
 
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -11,6 +12,7 @@ if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
 import streamlit as st
+from streamlit.errors import StreamlitSecretNotFoundError
 
 from rag.ingestion import (
     DEFAULT_PDF_DIRECTORY,
@@ -23,6 +25,20 @@ from rag.retriever import (
     generate_answer_with_sources,
     retrieve_relevant_chunks,
 )
+
+
+def configure_google_api_key() -> None:
+    """Use a Streamlit secret when no API key is already in the environment."""
+    if os.getenv("GOOGLE_API_KEY"):
+        return
+
+    try:
+        secret_key = st.secrets.get("GOOGLE_API_KEY")
+    except StreamlitSecretNotFoundError:
+        return
+
+    if secret_key:
+        os.environ["GOOGLE_API_KEY"] = secret_key
 
 
 def save_uploaded_pdfs(uploaded_files: list[Any]) -> list[str]:
@@ -84,6 +100,8 @@ st.set_page_config(
     page_icon="📚",
     layout="wide",
 )
+
+configure_google_api_key()
 
 st.markdown(
     """
