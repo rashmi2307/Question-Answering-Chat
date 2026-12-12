@@ -89,7 +89,6 @@ st.markdown(
     """
     <style>
     .block-container { padding-top: 2rem; padding-bottom: 5rem; }
-    [data-testid="stSidebar"] { background-color: #f8fafc; }
     [data-testid="stChatInput"] textarea { font-size: 1rem; }
     </style>
     """,
