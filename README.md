@@ -77,6 +77,11 @@ The app reads `GOOGLE_API_KEY` from the deployment secret when it is not already
 set in the environment. Keep the real key out of the repository and use a
 different key for local development if the key is ever exposed.
 
+The app checks for an empty vector database when a query has no relevant
+chunks. If the database is empty, it automatically indexes the PDFs in
+`data\knowledge_base`. This restores answers after a Streamlit Cloud reboot,
+when the ignored `.chroma_db` directory is recreated.
+
 ## Run Question Answering Chat
 
 After activating the virtual environment:

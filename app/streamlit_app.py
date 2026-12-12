@@ -25,6 +25,7 @@ from rag.retriever import (
     generate_answer_with_sources,
     retrieve_relevant_chunks,
 )
+from rag.vector_store import get_vector_store
 
 
 def configure_google_api_key() -> None:
@@ -39,6 +40,15 @@ def configure_google_api_key() -> None:
 
     if secret_key:
         os.environ["GOOGLE_API_KEY"] = secret_key
+
+
+def ensure_knowledge_base_indexed() -> int:
+    """Index the tracked PDFs when the deployed vector database is empty."""
+    vector_store = get_vector_store()
+    stored_ids = vector_store.get(include=[]).get("ids", [])
+    if stored_ids:
+        return 0
+    return ingest_pdfs()
 
 
 def save_uploaded_pdfs(uploaded_files: list[Any]) -> list[str]:
@@ -90,6 +100,9 @@ def render_sources(sources: list[tuple[str, int]]) -> None:
 def answer_question(query: str) -> tuple[str, list[tuple[str, int]]]:
     """Run retrieval, relevance filtering, generation, and source extraction."""
     chunks = retrieve_relevant_chunks(query)
+    if not chunks:
+        ensure_knowledge_base_indexed()
+        chunks = retrieve_relevant_chunks(query)
     result = generate_answer_with_sources(query, chunks)
     sources = [(reference.source, reference.page) for reference in result.sources]
     return result.answer, sources
